@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>赤光·光武纪 篇一 · 竖屏预览（像素战棋）</title>
+<title>赤光 光武纪</title>
 <style>
 html,body{margin:0;height:100vh;height:100dvh;background:#0c1216;overflow:hidden;font-family:serif;
   display:flex;align-items:center;justify-content:center}
@@ -50,7 +50,7 @@ window.__LX_B64_FILES={};
 })();
 </script>
 
-<div id="tip">《赤光·光武纪》 · 轻触推进 · 轻触一下即起配乐</div>
+<div id="tip">《赤光 光武纪》 · 轻触推进 · 轻触一下即起配乐</div>
 <script>
 
 
@@ -171,7 +171,7 @@ window.module={exports:{}};
 
 </script>
 <script>
-// 《赤光·光武纪》剧情数据 —— 按原架构 108 章（六卷 × 三篇 × 六章 + 18 抉择）生成
+// 《赤光 光武纪》剧情数据 —— 按原架构 108 章（六卷 × 三篇 × 六章 + 18 抉择）生成
 // 生成脚本：liuxiu-minigame-tools/story108/build_story_108.py，勿手改本文件。
 var SOURCES = {
   HUANG: '《后汉书·光武帝纪》',
@@ -216,7 +216,7 @@ var SOURCES = {
 };
 
 var STORY = {
- "title": "赤光 · 光武纪",
+ "title": "赤光 光武纪",
  "subtitle": "主线据正史 · 过程由你选 · 终点由历史定",
  "parts": [
   {
@@ -18347,7 +18347,7 @@ function drawTopBar(L, text) {
   ctx.fillStyle = '#8a6a2e'; ctx.fillRect(0, L.top + L.topH - 2, W, 2);
   ctx.fillStyle = '#f7e9c8'; ctx.font = '15px ' + FONTS.body;
   ctx.textBaseline = 'middle';
-  ctx.fillText('赤光·光武纪', 16, L.top + L.topH / 2);
+  ctx.fillText('赤光 光武纪', 16, L.top + L.topH / 2);
   ctx.textAlign = 'center'; ctx.fillStyle = '#e8d6a8'; ctx.font = '13px ' + FONTS.body;
   var ch = P().chapters[state.chapter];
   var prefix = (PARTS[state.part] ? PARTS[state.part].title.split(' · ')[0] : '篇一') + '·';
@@ -19829,8 +19829,8 @@ function drawTitle(L) {
   drawYangSeal('漢', W / 2, L.top + 76, 84);
   var tMax = W - 20;
   ctx.fillStyle = '#f4e7ce';
-  ctx.font = fitWidthFont('赤光 · 光武纪', 40, tMax, FONTS.title);
-  ctx.fillText('赤光 · 光武纪', W / 2, L.top + 174);
+  ctx.font = fitWidthFont('赤光 光武纪', 40, tMax, FONTS.title);
+  ctx.fillText('赤光 光武纪', W / 2, L.top + 174);
   ctx.fillStyle = '#d8c8aa';
   ctx.font = fitWidthFont('过程由你选 · 终点由历史定', 15, tMax, FONTS.body);
   ctx.fillText('过程由你选 · 终点由历史定', W / 2, L.top + 210);
@@ -19890,7 +19890,7 @@ function drawTitle(L) {
 function drawLoading(L) {
   ctx.fillStyle = '#10171b'; ctx.fillRect(0, 0, W, H);
   ctx.textAlign = 'center'; ctx.fillStyle = '#e9dcc0';
-  ctx.font = '26px ' + FONTS.title; ctx.fillText('赤光 · 光武纪', W / 2, H / 2 - 20);
+  ctx.font = '26px ' + FONTS.title; ctx.fillText('赤光 光武纪', W / 2, H / 2 - 20);
   ctx.font = '15px ' + FONTS.body; ctx.fillText(state.loadText, W / 2, H / 2 + 22);
   ctx.textAlign = 'left';
 }
