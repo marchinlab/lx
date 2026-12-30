@@ -84,9 +84,14 @@ window.__LX_B64_FILES={};
     loadFontFace:function(o){
       try{
         var style=document.createElement("style");style.type="text/css";
-        style.appendChild(document.createTextNode('@font-face{font-family:"'+o.family+'";src:url("'+o.source+'") format("truetype");font-display:block;}'));
+        // font-display:swap：字体未就绪时先用系统衬线体出字，绝不白屏/黑屏
+        style.appendChild(document.createTextNode('@font-face{font-family:"'+o.family+'";src:url("'+o.source+'") format("truetype");font-display:swap;}'));
         document.head.appendChild(style);
-        document.fonts.load('16px "'+o.family+'"').then(function(){o.success&&o.success({status:"loaded"});},function(){o.fail&&o.fail({});});
+        var done=false;
+        var timer=setTimeout(function(){if(!done){done=true;o.fail&&o.fail({timeout:true});}},2000);
+        function ok(){if(!done){done=true;clearTimeout(timer);if(window.render){try{window.render();}catch(e){}}o.success&&o.success({status:"loaded"});}}
+        function no(){if(!done){done=true;clearTimeout(timer);o.fail&&o.fail({});}}
+        if(document.fonts&&document.fonts.load){document.fonts.load('16px "'+o.family+'"').then(ok,no);}else{no();}
       }catch(e){o.fail&&o.fail({});}
     },
     getFileSystemManager:function(){return {readFileSync:function(path,enc){var d=dataOf(path);return enc==="base64"?d:atob(d);}};},
@@ -17406,11 +17411,30 @@ if (wx.onWindowResize) wx.onWindowResize(resize);
 
 function loadImages(done) {
   var keys = Object.keys(IMG_FILES);
-  var left = keys.length;
+  var total = keys.length;
+  var left = total;
+  var entered = false;
+  function enter() {
+    if (entered) return;
+    entered = true;
+    clearTimeout(imgTimer);
+    done();
+  }
+  function one() {
+    left--;
+    if (state.screen === 'loading') {
+      state.loadText = '正在加载古籍与丹青… ' + Math.round((total - left) * 100 / total) + '%';
+    }
+    if (typeof render === 'function') render();
+    if (left === 0) enter();
+  }
+  // 手机弱网下 30+MB 图片全加载要数分钟：4 秒兜底进标题，图片陆续到达自动重绘。
+  var imgTimer = setTimeout(enter, 4000);
   keys.forEach(function (k) {
     var img = wx.createImage();
-    img.onload = function () { IMG[k] = img; left--; if (left === 0) done(); };
-    img.onerror = function () { left--; if (left === 0) done(); };
+    IMG[k] = img;
+    img.onload = function () { IMG[k] = img; one(); };
+    img.onerror = one;
     img.src = window.__LX_ASSET ? window.__LX_ASSET(IMG_FILES[k]) : IMG_FILES[k];
   });
 }
@@ -17420,8 +17444,18 @@ function loadFonts(done) {
     ['BGabin', 'BGabin.ttf']
   ];
   var left = files.length;
+  var entered = false;
   var fs = wx.getFileSystemManager ? wx.getFileSystemManager() : null;
-  function finish() { left--; if (left === 0) done(); }
+  // 字体加载（手机弱网下约 4MB）绝不阻塞首屏：2.5 秒未就绪也先进标题，
+  // @font-face 加载完成后自动替换字形，render 循环会持续重绘。
+  function enter() {
+    if (entered) return;
+    entered = true;
+    clearTimeout(fontTimer);
+    done();
+  }
+  function finish() { left--; if (left === 0) enter(); }
+  var fontTimer = setTimeout(enter, 2500);
   files.forEach(function (pair) {
     try {
       if (!fs || !wx.loadFontFace) throw new Error('no font api');
@@ -20083,15 +20117,19 @@ function isBattleInteractive() {
 });
 (wx.onTouchCancel||function(f){wx.__lxCancel=f;})(function () { state.gesture = null; });
 
-loadImages(function () {
-  loadFonts(function () {
-    var hasSave = loadSave();
-    state.saved = hasSave;
-    state.screen = 'title';
-    playBgm('bgm_night');
-    render();
-  });
-});
+// 图片与字体并行加载、互不阻塞：任一超时也会立即进标题，资源到达后自动重绘。
+var enteredTitle = false;
+function enterTitle() {
+  if (enteredTitle) return;
+  enteredTitle = true;
+  var hasSave = loadSave();
+  state.saved = hasSave;
+  state.screen = 'title';
+  playBgm('bgm_night');
+  render();
+}
+loadImages(enterTitle);
+loadFonts(function () { if (state.screen === 'title') render(); });
 
 </script>
 </body></html>
