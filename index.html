@@ -17282,6 +17282,50 @@ var IMG_FILES = {
   liuxiu2_grave: 'assets/img/liuxiu2_grave.jpg',
   liuxiu2_resolve: 'assets/img/liuxiu2_resolve.jpg',
   liuxiu2_gaze: 'assets/img/liuxiu2_gaze.jpg',
+  liuxiu2_surprise: 'assets/img/liuxiu2_surprise.jpg',
+  // ── 主角分时期装束（同一张脸，按篇 / 身份换衣冠；规则见 COSTUME_RULES）──
+  // 刘秀·舂陵起兵（篇四~八 偏将军）：绛红战袍 + 铁褐札甲 + 赤帻
+  liuxiu_armor: 'assets/img/liuxiu_armor.jpg',
+  liuxiu_armor_resolve: 'assets/img/liuxiu_armor_resolve.jpg',
+  liuxiu_armor_grave: 'assets/img/liuxiu_armor_grave.jpg',
+  liuxiu_armor_smile: 'assets/img/liuxiu_armor_smile.jpg',
+  // 刘秀·破虏大将军 / 持节大司马（篇九~十五）：绛红汉官朝服、进贤冠、持汉节
+  liuxiu_dasma: 'assets/img/liuxiu_dasma.jpg',
+  liuxiu_dasma_resolve: 'assets/img/liuxiu_dasma_resolve.jpg',
+  liuxiu_dasma_grave: 'assets/img/liuxiu_dasma_grave.jpg',
+  liuxiu_dasma_gaze: 'assets/img/liuxiu_dasma_gaze.jpg',
+  liuxiu_dasma_smile: 'assets/img/liuxiu_dasma_smile.jpg',
+  // 刘秀·鄗南即位（篇十六）：冕旒、玄衣纁裳十二章纹
+  liuxiu_mian: 'assets/img/liuxiu_mian.jpg',
+  liuxiu_mian_resolve: 'assets/img/liuxiu_mian_resolve.jpg',
+  liuxiu_mian_grave: 'assets/img/liuxiu_mian_grave.jpg',
+  liuxiu_mian_gaze: 'assets/img/liuxiu_mian_gaze.jpg',
+  liuxiu_mian_smile: 'assets/img/liuxiu_mian_smile.jpg',
+  // 刘秀·光武皇帝常朝（篇十七~十八）：通天冠、绛红龙纹常袍
+  liuxiu_dijun: 'assets/img/liuxiu_dijun.jpg',
+  liuxiu_dijun_gaze: 'assets/img/liuxiu_dijun_gaze.jpg',
+  liuxiu_dijun_smile: 'assets/img/liuxiu_dijun_smile.jpg',
+  liuxiu_dijun_grave: 'assets/img/liuxiu_dijun_grave.jpg',
+  // 刘縯·布衣豪杰（篇一~三）/ 更始大司徒朝服（篇六~十）
+  liuyan_buyi: 'assets/img/liuyan_buyi.jpg',
+  liuyan_buyi_fierce: 'assets/img/liuyan_buyi_fierce.jpg',
+  liuyan_dasitu: 'assets/img/liuyan_dasitu.jpg',
+  liuyan_dasitu_fierce: 'assets/img/liuyan_dasitu_fierce.jpg',
+  // 阴丽华·皇后礼服（篇十七 立后）：金凤冠步摇、绛黑翟衣
+  yinhua_empress: 'assets/img/yinhua_empress.jpg',
+  yinhua_empress_gaze: 'assets/img/yinhua_empress_gaze.jpg',
+  yinhua_empress_smile: 'assets/img/yinhua_empress_smile.jpg',
+  // 邓禹·前将军（篇九~十五 杖策北渡）/ 大司徒酂侯（篇十六~十八）
+  dengyu_qianjiang: 'assets/img/dengyu_qianjiang.jpg',
+  dengyu_dasitu: 'assets/img/dengyu_dasitu.jpg',
+  // 李通·起兵将军（篇五~）/ 邓晨·起兵偏将军（篇四~）/ 来歙·布衣侠士（篇一~三）
+  litong_jiangjun: 'assets/img/litong_jiangjun.jpg',
+  dengchen_jiangjun: 'assets/img/dengchen_jiangjun.jpg',
+  laishe_buyi: 'assets/img/laishe_buyi.jpg',
+  // 刘良·诸侯王（篇十六~）/ 伏湛·复汉三公（篇十七~）/ 刘玄·更始皇帝（篇六~）
+  liang_wang: 'assets/img/liang_wang.jpg',
+  fuzhan_sikong: 'assets/img/fuzhan_sikong.jpg',
+  lixuan_di: 'assets/img/lixuan_di.jpg',
   liuyan: 'assets/img/liuyan.jpg',
   liuyan_fierce: 'assets/img/liuyan_fierce.jpg',
   liang: 'assets/img/liang.jpg',
@@ -18038,6 +18082,83 @@ var SPEAKER_PORTRAIT = {
   '邓禹': 'dengyu', '来歙': 'laishe', '伏湛': 'fuzhan'
 };
 
+// ── 主角分时期装束：同一张脸，按「篇 / 身份」换衣冠 ─────────────────────
+// 规则：[起始篇, 结束篇, 装束基名]，篇号 1 起（含端点）。
+// 剧情数据里的立绘键（如 liuxiu2_grave）只负责「谁 + 什么表情」，真正用哪套
+// 衣冠由当前所在篇决定；新装束没逐一绘制的表情按 EXPR_FALLBACK 就近顶替，
+// 再退到该装束主图，最后才退回原立绘，绝不出现缺图。
+var COSTUME_RULES = {
+  // 刘秀：布衣少年 → 太学儒生 → 舂陵起兵偏将军 → 持节大司马 → 鄗南即位冕服 → 光武常朝
+  liuxiu: [[1, 1, 'liuxiu2'], [2, 3, 'liuxiu'], [4, 8, 'liuxiu_armor'],
+           [9, 15, 'liuxiu_dasma'], [16, 16, 'liuxiu_mian'], [17, 18, 'liuxiu_dijun']],
+  // 刘縯：布衣豪杰 → 舂陵起兵（沿用 liuyan 戎装）→ 更始大司徒朝服
+  liuyan: [[1, 3, 'liuyan_buyi'], [4, 5, 'liuyan'], [6, 18, 'liuyan_dasitu']],
+  // 阴丽华：新野阴氏闺秀 → 皇后礼服（篇十七 正位中宫）
+  yinhua: [[1, 16, 'yinhua'], [17, 18, 'yinhua_empress']],
+  // 邓禹：太学同窗 → 杖策北渡·前将军 → 大司徒酂侯
+  dengyu: [[1, 3, 'dengyu'], [4, 15, 'dengyu_qianjiang'], [16, 18, 'dengyu_dasitu']],
+  // 李通：宛城青衫公子 → 起兵将军
+  litong: [[1, 4, 'litong'], [5, 18, 'litong_jiangjun']],
+  // 邓晨：新野豪族·姐夫 → 起兵偏将军
+  dengchen: [[1, 3, 'dengchen'], [4, 18, 'dengchen_jiangjun']],
+  // 来歙：同游长安的布衣侠士 → 披甲将军
+  laishe: [[1, 3, 'laishe_buyi'], [4, 18, 'laishe']],
+  // 刘良：白水乡布衣叔父 → 受封诸侯王
+  liang: [[1, 15, 'liang'], [16, 18, 'liang_wang']],
+  // 伏湛：太学大儒 → 复汉仪的三公
+  fuzhan: [[1, 16, 'fuzhan'], [17, 18, 'fuzhan_sikong']],
+  // 刘玄：舂陵族兄 → 更始皇帝
+  lixuan: [[1, 5, 'lixuan'], [6, 18, 'lixuan_di']]
+};
+var PORTRAIT_BASES = ['liuxiu2', 'liuxiu', 'liuyan', 'yinhua', 'dengyu', 'litong', 'dengchen', 'laishe', 'liang', 'fuzhan', 'lixuan'];
+// 新装束未单独绘制的表情 → 就近借用同套装束里的另一张脸
+var EXPR_FALLBACK = {
+  grin: ['smile'], humble: ['smile'], shy: ['smile'],
+  serious: ['resolve'], resolve: ['grave'], grave: ['resolve'],
+  gaze: [], surprise: []
+};
+
+function parsePortraitKey(key) {
+  for (var i = 0; i < PORTRAIT_BASES.length; i++) {
+    var b = PORTRAIT_BASES[i];
+    if (key === b) return { base: b, suf: '' };
+    if (key.indexOf(b + '_') === 0) return { base: b, suf: key.slice(b.length + 1) };
+  }
+  return null;
+}
+
+function currentPartNo() {
+  return Math.max(1, Math.min(PARTS.length, (state.part || 0) + 1));
+}
+
+function costumeFor(base, pn) {
+  // 剧情里刘秀有两套旧立绘键（liuxiu / liuxiu2），装束规则统一挂在 liuxiu 名下。
+  var rules = COSTUME_RULES[base === 'liuxiu2' ? 'liuxiu' : base];
+  if (!rules) return base;
+  for (var i = 0; i < rules.length; i++) {
+    if (pn >= rules[i][0] && pn <= rules[i][1]) return rules[i][2];
+  }
+  return base;
+}
+
+// 立绘键 → 当前篇该穿的装束文件键（同步用于剧情立绘与战中对话立绘）
+function resolvePortraitKey(key) {
+  if (!key) return key;
+  var p = parsePortraitKey(key);
+  if (!p) return key;
+  var base = costumeFor(p.base, currentPartNo());
+  if (base === p.base) return key;          // 该篇装束就是原立绘，原样返回
+  var tries = [p.suf ? (base + '_' + p.suf) : base];
+  var fb = EXPR_FALLBACK[p.suf] || [];
+  for (var i = 0; i < fb.length; i++) tries.push(base + '_' + fb[i]);
+  tries.push(base);
+  if (key !== base) tries.push(key);        // 换装图缺失时退回原立绘
+  for (var j = 0; j < tries.length; j++) {
+    if (IMG_FILES[tries[j]]) return tries[j];
+  }
+  return key;
+}
+
 function currentNode() {
   // 支线页用支线自己的节点驱动画面（立绘 / 物件 / 天气底色）。
   if (state.screen === 'branch' && state.branch && state.branch.nodes && state.branch.nodes.length) {
@@ -18061,6 +18182,8 @@ function drawScene(ch, L, noHot) {
 
   var portraitKey = n.portrait;
   if (portraitKey === undefined) portraitKey = SPEAKER_PORTRAIT[n.speaker] || ch.portrait || null;
+  // 按当前篇 / 身份换成该时期的装束（布衣、戎装、朝服、冕服…）
+  portraitKey = resolvePortraitKey(portraitKey);
   // 无立绘的旁白页：用按文字内容生成的古风物件图作画面主体，避免空景。
   var objKey = n.obj && IMG[n.obj] ? n.obj : null;
   if (objKey && !portraitKey) {
@@ -19090,8 +19213,11 @@ function drawBattleDialog(V) {
   ctx.strokeStyle = '#e8c360'; ctx.lineWidth = 1.5;
   roundRect(x + 1, y + 1, w - 2, h - 2, 7); ctx.stroke();
   var px = x + 8, py = y + 8, ps = 56;
-  if (d.portrait && IMG[d.portrait]) ctx.drawImage(IMG[d.portrait], px, py, ps, ps);
-  else { ctx.fillStyle = '#2a3a5a'; ctx.fillRect(px, py, ps, ps); }
+  if (d.portrait) {
+    var dpk = resolvePortraitKey(d.portrait);
+    if (IMG[dpk]) ctx.drawImage(IMG[dpk], px, py, ps, ps);
+    else { ctx.fillStyle = '#2a3a5a'; ctx.fillRect(px, py, ps, ps); }
+  } else { ctx.fillStyle = '#2a3a5a'; ctx.fillRect(px, py, ps, ps); }
   var tx = px + ps + 10, tw = w - ps - 28;
   ctx.fillStyle = '#e8c070'; ctx.font = '13px ' + FONTS.title;
   ctx.fillText(d.speaker || '军中', tx, py + 15);
