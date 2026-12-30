@@ -17186,12 +17186,12 @@ var FONT_PRESETS = {
   hei:     { body: 'sans-serif', title: 'sans-serif', seal: 'sans-serif' }
 };
 var FONTS = {
-  body: FONT_PRESETS.classic.body,
-  title: FONT_PRESETS.classic.title,
-  seal: FONT_PRESETS.classic.seal
+  body: FONT_PRESETS.hei.body,
+  title: FONT_PRESETS.hei.title,
+  seal: FONT_PRESETS.hei.seal
 };
 var SAVE_KEY = 'lx_mg_pian2_v2';
-var FONT_STYLE_KEY = 'lx_font_style_v1';
+var FONT_STYLE_KEY = 'lx_font_style_v2';   // v2：默认黑体，标题页下方可切换古风字体
 
 var state = {
   screen: 'loading',
@@ -17234,22 +17234,28 @@ var state = {
   battleFocus: null,    // 托管镜头跟随的当前行动单位
   introRects: [],       // 开战前「亲自指挥 / 自动托管」按钮点击区
   duel: null,           // 16-bit 1v1 横版对战演出（命中时短暂覆盖战场半屏）
-  fontStyle: 'classic', // 字体风格：classic 古风 / hei 黑体（清晰易读）
+  fontStyle: 'hei',     // 字体风格：默认 hei 黑体（清晰易读）/ classic 古风（标题页下方可选）
   endingRec: null,      // 终局结算：{ info, seen, newly }（进入尾声时结算写入结局图鉴）
   hiddenIdx: 0,         // 隐藏结局剧情节点序号
   tick: 0
 };
 
 function applyFontStyle(style) {
-  state.fontStyle = (style === 'hei') ? 'hei' : 'classic';
+  state.fontStyle = (style === 'classic') ? 'classic' : 'hei';
   var p = FONT_PRESETS[state.fontStyle];
   FONTS.body = p.body; FONTS.title = p.title; FONTS.seal = p.seal;
   try { wx.setStorageSync(FONT_STYLE_KEY, state.fontStyle); } catch (e) {}
 }
-try { applyFontStyle(wx.getStorageSync(FONT_STYLE_KEY)); } catch (e) { applyFontStyle('classic'); }
+try { applyFontStyle(wx.getStorageSync(FONT_STYLE_KEY)); } catch (e) { applyFontStyle('hei'); }
 function toggleFontStyle() {
   applyFontStyle(state.fontStyle === 'hei' ? 'classic' : 'hei');
-  toast(state.fontStyle === 'hei' ? '已切换为黑体，字形更清晰' : '已切换为古风字体');
+  if (state.fontStyle === 'classic') {
+    var first = !FONT_LOADED && !FONT_LOADING;
+    loadFonts(function () { render(); if (first) toast('已切换为古风字体'); });
+    if (first) toast('正在载入古风字体…');
+  } else {
+    toast('已切换为黑体，字形更清晰');
+  }
 }
 
 var IMG_FILES = {
@@ -17441,20 +17447,27 @@ function loadImages(done) {
   });
 }
 
+var FONT_LOADED = false, FONT_LOADING = false, FONT_WAITERS = [];
 function loadFonts(done) {
+  if (FONT_LOADED) { if (done) done(); return; }
+  if (done) FONT_WAITERS.push(done);
+  if (FONT_LOADING) return;
+  FONT_LOADING = true;
   var files = [
     ['BGabin', 'BGabin.ttf']
   ];
   var left = files.length;
   var entered = false;
   var fs = wx.getFileSystemManager ? wx.getFileSystemManager() : null;
-  // 字体加载（手机弱网下约 4MB）绝不阻塞首屏：2.5 秒未就绪也先进标题，
-  // @font-face 加载完成后自动替换字形，render 循环会持续重绘。
+  // 字体加载（约 4.5MB）绝不阻塞首屏：2.5 秒未就绪也算完成，@font-face 到达后自动换字重绘。
+  // 默认黑体时启动不下载字体，只有点到标题页下方的「换古风」才按需载入。
   function enter() {
     if (entered) return;
     entered = true;
     clearTimeout(fontTimer);
-    done();
+    FONT_LOADING = false; FONT_LOADED = true;
+    var ws = FONT_WAITERS; FONT_WAITERS = [];
+    for (var wi = 0; wi < ws.length; wi++) { try { ws[wi](); } catch (e) {} }
   }
   function finish() { left--; if (left === 0) enter(); }
   var fontTimer = setTimeout(enter, 2500);
@@ -19560,7 +19573,7 @@ function drawTitle(L) {
   ctx.strokeStyle = '#c9a04f'; ctx.lineWidth = 1;
   roundRect(fr.x, fr.y, fr.w, fr.h, 8); ctx.stroke();
   ctx.fillStyle = '#f0dfba'; ctx.font = '14px ' + FONTS.body; ctx.textAlign = 'center';
-  ctx.fillText(state.fontStyle === 'hei' ? '字体：黑体 · 点此换古风' : '字体：古风 · 点此换黑体', W / 2, fr.y + 23);
+  ctx.fillText(state.fontStyle === 'hei' ? '字体：黑体（默认）· 换古风' : '字体：古风 · 点此换黑体', W / 2, fr.y + 23);
   ctx.textAlign = 'left';
   ctx.restore();
 }
@@ -20141,7 +20154,8 @@ function enterTitle() {
   render();
 }
 loadImages(enterTitle);
-loadFonts(function () { if (state.screen === 'title') render(); });
+// 默认黑体无需下载 4.5MB 古风字体，首屏更快；若上次选过古风则后台预载。
+if (state.fontStyle === 'classic') loadFonts(function () { if (state.screen === 'title') render(); });
 
 </script>
 </body></html>
