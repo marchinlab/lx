@@ -19712,7 +19712,30 @@ function drawLoading(L) {
   ctx.textAlign = 'left';
 }
 
-function render() {
+// ── 渲染循环节拍控制 ─────────────────────────────────────
+// 两个必须同时解决的问题：
+// 1) 全局只允许存在一条渲染/逻辑循环。图片 onload、字体载入等回调都会主动调 render()，
+//    而 render() 结尾又会再排一次 rAF；若不取消上一次预约，180+ 张图加载完就会叠出上百条
+//    循环，每帧把战斗逻辑重复推进上百次，托管开打不到 1 秒就直接「胜利」。
+// 2) 逻辑按固定约 60 帧/秒推进：高刷屏（90/120/144Hz）或不限帧的 WebView 里 rAF 每秒
+//    会回调上百次，若按「帧数」直接当时间用，整个战斗会成倍加速。这里用真实时间做闸门，
+//    60Hz 下每帧都推进，120Hz 下隔帧推进，不管屏幕多快，游戏都按同一速度播放。
+// 切后台回来时把单次 dt 夹到 100ms 且只推进一步，不会出现「回来就跳过一整场」。
+var _rafId = 0, _rafLastTs = 0, _rafAcc = 0;
+function render(ts) {
+  if (typeof ts === 'number' && isFinite(ts)) {
+    if (!_rafLastTs) _rafLastTs = ts - 16.667;
+    var dt = ts - _rafLastTs;
+    _rafLastTs = ts;
+    if (dt < 0) dt = 0;
+    if (dt > 100) dt = 100;
+    _rafAcc += dt;
+    if (_rafAcc < 15.5) {          // 距上一逻辑帧不足 ~16ms：本帧只等下一帧，不推进、不重绘
+      _rafId = requestAnimationFrame(render);
+      return;
+    }
+    _rafAcc = Math.max(0, Math.min(_rafAcc - 16.667, 16.667));
+  }
   state.tick++;
   pumpFxTimeline();
   tickBattleCam();
@@ -19745,7 +19768,9 @@ function render() {
     ctx.textAlign = 'center'; ctx.fillText(state.toast, W / 2, H / 2 + 6);
     ctx.textAlign = 'left';
   }
-  requestAnimationFrame(render);
+  // 只保留一条循环：先取消尚未触发的预约，再排下一帧
+  if (_rafId) { try { cancelAnimationFrame(_rafId); } catch (e) {} }
+  _rafId = requestAnimationFrame(render);
 }
 
 function hit(r, x, y) {
