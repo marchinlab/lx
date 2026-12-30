@@ -17461,10 +17461,83 @@ function resize() {
 resize();
 if (wx.onWindowResize) wx.onWindowResize(resize);
 
+// ── 图片加载：并发受限 + 优先级队列 ─────────────────────
+// 手机弱网/海外 CDN 上 155 张图要几十秒；战斗地图图集（asset_map*.png，单张 300~740KB）
+// 若与其它图按声明顺序排队，玩家进战斗时地图往往还在队尾没下载，屏幕只剩放大发虚的底图。
+// 这里改成：并发 6 条通道 + 优先级队列；进入某篇/某场时用 imgBoost() 把该场地图、单位图集、
+// 特效图集提到队首立刻下载；地图未到货时战斗界面先画一张可操作的矢量简图并提示加载进度。
+var IMG_Q = [], IMG_ACTIVE = 0, IMG_LEFT = 0, IMG_TOTAL = 0, IMG_MAX_ACTIVE = 6;
+var IMG_ON_ONE = null;
+
+function imgReady(key) {
+  var im = IMG[key];
+  return !!(im && im.complete !== false && im.naturalWidth > 0);
+}
+function imgUrlOf(k) {
+  var p = IMG_FILES[k];
+  return window.__LX_ASSET ? window.__LX_ASSET(p) : p;
+}
+function imgRetryUrl(k, n) {
+  var u = imgUrlOf(k);
+  if (u.indexOf('data:') === 0 || u.indexOf('blob:') === 0) return u;
+  return u + (u.indexOf('?') < 0 ? '?' : '&') + 'retry=' + n;
+}
+function imgPump() {
+  while (IMG_ACTIVE < IMG_MAX_ACTIVE && IMG_Q.length) {
+    var k = IMG_Q.shift();
+    var img = IMG[k];
+    if (!img || img.__started) continue;
+    img.__started = true;
+    IMG_ACTIVE++;
+    try { img.src = imgUrlOf(k); } catch (e) {
+      IMG_ACTIVE = Math.max(0, IMG_ACTIVE - 1);
+      if (IMG_ON_ONE) IMG_ON_ONE();
+    }
+  }
+}
+// 把关键资源提到队首并临时加开通道，让它不必等前面的普通图
+function imgBoost(keys) {
+  if (!keys || !keys.length || !IMG_ON_ONE) return; // 尚未开始加载（如测试页直接调 render）
+  var urgent = 0;
+  for (var i = keys.length - 1; i >= 0; i--) {
+    var k = keys[i];
+    if (!IMG_FILES[k] || !IMG[k] || IMG[k].__started) continue;
+    var at = IMG_Q.indexOf(k);
+    if (at >= 0) IMG_Q.splice(at, 1);
+    IMG_Q.unshift(k);
+    urgent++;
+  }
+  if (urgent) IMG_MAX_ACTIVE = Math.min(10, Math.max(6, IMG_MAX_ACTIVE, IMG_ACTIVE + urgent));
+  imgPump();
+}
+// 某篇两场战斗的地图图集键
+function partAtlasKeys(part) {
+  var ks = [];
+  try {
+    [levelFirst(part), levelLast(part)].forEach(function (li) {
+      var lv = BATTLE.LEVELS[li];
+      var k = (lv && lv.atlas) || 'asset_map';
+      if (ks.indexOf(k) < 0) ks.push(k);
+    });
+  } catch (e) { ks.push('asset_map'); }
+  return ks;
+}
+function boostPartAssets(part) {
+  try { imgBoost(partAtlasKeys(part).concat(['units_px', 'fx_px'])); } catch (e) {}
+}
+function boostBattleAssets(levelIndex) {
+  try {
+    var lv = BATTLE.LEVELS[levelIndex];
+    var k = (lv && lv.atlas) || 'asset_map';
+    imgBoost([k, 'units_px', 'fx_px']);
+  } catch (e) {}
+}
+
 function loadImages(done) {
   var keys = Object.keys(IMG_FILES);
-  var total = keys.length;
-  var left = total;
+  IMG_TOTAL = keys.length;
+  IMG_LEFT = keys.length;
+  IMG_ACTIVE = 0;
   var entered = false;
   function enter() {
     if (entered) return;
@@ -17473,22 +17546,54 @@ function loadImages(done) {
     done();
   }
   function one() {
-    left--;
+    IMG_LEFT--;
     if (state.screen === 'loading') {
-      state.loadText = '正在加载古籍与丹青… ' + Math.round((total - left) * 100 / total) + '%';
+      state.loadText = '正在加载古籍与丹青… ' + Math.round((IMG_TOTAL - IMG_LEFT) * 100 / IMG_TOTAL) + '%';
     }
     if (typeof render === 'function') render();
-    if (left === 0) enter();
+    if (IMG_LEFT <= 0) enter();
   }
+  IMG_ON_ONE = one;
   // 手机弱网下 30+MB 图片全加载要数分钟：4 秒兜底进标题，图片陆续到达自动重绘。
   var imgTimer = setTimeout(enter, 4000);
   keys.forEach(function (k) {
     var img = wx.createImage();
     IMG[k] = img;
-    img.onload = function () { IMG[k] = img; one(); };
-    img.onerror = one;
-    img.src = window.__LX_ASSET ? window.__LX_ASSET(IMG_FILES[k]) : IMG_FILES[k];
+    // 网页预览包装层对同一次 load/error 会回调两次（原生 onload + 包装监听），
+    // 用 per-element 标记去重，保证每张图只扣一次计数、只扣一次通道。
+    img.onload = function () {
+      if (img.__done) return;
+      img.__done = true;
+      IMG_ACTIVE = Math.max(0, IMG_ACTIVE - 1);
+      IMG[k] = img;
+      one(); imgPump();
+    };
+    img.onerror = function () {
+      if (img.__errBusy) return;
+      img.__errBusy = true;
+      setTimeout(function () { img.__errBusy = false; }, 0);
+      var n = img.__fail || 0;
+      // 弱网偶发失败：退避重试两次，避免关键地图/单位图集一次失败就永久缺图
+      if (n < 2) {
+        img.__fail = n + 1;
+        setTimeout(function () { try { img.src = imgRetryUrl(k, n + 1); } catch (e) {} }, 700 * (n + 1));
+        return;
+      }
+      if (img.__done) return;
+      img.__done = true;
+      IMG_ACTIVE = Math.max(0, IMG_ACTIVE - 1); one(); imgPump();
+    };
   });
+  // 排队顺序：首屏底图 + 战斗必需贴图 → 其余非地图资源 → 各战场地图图集（用到时再提前）
+  var head = ['bg_field', 'bg_night', 'bg_battle', 'units_px', 'fx_px'];
+  var maps = [], rest = [];
+  keys.forEach(function (k) {
+    if (head.indexOf(k) >= 0) return;
+    if (/^asset_map/.test(k)) maps.push(k); else rest.push(k);
+  });
+  IMG_Q = head.concat(rest, maps);
+  imgPump();
+  boostPartAssets(state.part || 0);
 }
 
 var FONT_LOADED = false, FONT_LOADING = false, FONT_WAITERS = [];
@@ -17713,6 +17818,9 @@ function loadSave() {
     state.autoBattle = false; state.autoTick = 0;
     clearTransient();
     state.saved = true;
+    // 读档后立刻预热本篇章地图与战斗贴图，避免进战斗才发现地图还在排队
+    boostPartAssets(state.part);
+    if (state.screen === 'battleIntro') boostBattleAssets(state.battleLevel);
     return true;
   } catch (e) { return false; }
 }
@@ -17742,6 +17850,7 @@ function startNew() {
   state.battleLevel = 0; state.resumeChapter = null; state.carry = []; state.itemMode = '';
   state.endingRec = null; state.hiddenIdx = 0;
   state.screen = 'chapterIntro';
+  boostPartAssets(state.part);
   saveGame(); playBgm(currentBgm());
 }
 
@@ -17781,6 +17890,7 @@ function startLatest() {
   state.endingRec = null; state.hiddenIdx = 0;
   clearTransient();
   state.screen = 'chapterIntro';
+  boostPartAssets(state.part);
   saveGame(); playBgm(currentBgm());
 }
 
@@ -17797,7 +17907,7 @@ function nextNode() {
 }
 
 function enterChapter() {
-  state.node = 0; state.screen = 'play';
+  state.node = 0; state.screen = 'play'; boostPartAssets(state.part);
   saveGame(); playBgm(currentBgm());
 }
 
@@ -17892,6 +18002,7 @@ function startBattle(level, auto) {
   if (typeof level === 'number') state.battleLevel = level;
   state.battle = BATTLE.create(state.battleLevel, state.carry);
   state.battleTop = 0;
+  boostBattleAssets(state.battleLevel);
   state.itemMode = '';
   state.shopOpen = false;
   // 自动托管（省心模式）：战场由 AI 代打，我方按正常规则受伤阵亡，评级封顶丙级。
@@ -18001,6 +18112,7 @@ function enterNextPart() {
   state.choiceIdx = -1; state.branch = null;
   state.endingRec = null; state.hiddenIdx = 0;
   state.screen = 'chapterIntro';
+  boostPartAssets(state.part);
   saveGame(); playBgm(currentBgm());
 }
 
@@ -18609,6 +18721,7 @@ function drawBattleIntro(L) {
   // 按「篇内第几场」取开场文案：每篇 0/1 各自对应 battleIntros 的条目。
   var bi = Math.min(Math.max(0, state.battleLevel - levelFirst(state.part)), P().battleIntros.length - 1);
   var intro = P().battleIntros[bi];
+  if (state.__boostLv !== state.battleLevel) { state.__boostLv = state.battleLevel; boostBattleAssets(state.battleLevel); }
   var lv = BATTLE.LEVELS[state.battleLevel] || null;
   if (intro.obj && IMG[intro.obj]) drawCover(IMG[intro.obj], 0, 0, W, H, 1.04);
   else drawCover(IMG.bg_battle, 0, 0, W, H, 1.04);
@@ -18724,6 +18837,67 @@ function drawAssetMap(g) {
 }
 function drawTerrainTile(t, x, y, size) {
   // 兼容旧调用：整图模式下不再逐格画，由 drawAssetMap 一次完成。
+}
+
+// 当前战斗所用的地图图集键（关卡表 atlas 指定）
+function battleAtlasOf(levelIndex) {
+  var lv = BATTLE.LEVELS[levelIndex] || null;
+  return (lv && lv.atlas) || 'asset_map';
+}
+// 图集未到货时的兜底舆图：按真实地形逐格铺色的矢量简图，标上地形字（林/山/河/城…），
+// 保证弱网下也能看清地形并正常指挥，不至于整片空白或只剩发虚底图；真图到达后自动替换。
+var SCHEMATIC_COLOR = {
+  plain: '#b6a878', forest: '#7c9355', mountain: '#8d7e6b', road: '#dcc99b', city: '#b99a68',
+  hq: '#b6503c', shop: '#9c7b4f', river: '#4d84ae', bridge: '#c9a36a', swamp: '#6b8460',
+  waste: '#a5967b', ruins: '#817769', lab: '#8b89a6', tower: '#a98d5c', fort: '#7b6b5b',
+  gate: '#6f6252', wall: '#5a5450'
+};
+function drawSchematicMap(g) {
+  var b = state.battle, t = g.tile;
+  if (!b || !b.terrain) return;
+  for (var y = 0; y < BATTLE.ROWS; y++) {
+    for (var x = 0; x < BATTLE.COLS; x++) {
+      var key = b.terrain[y][x];
+      var px = g.x + x * t, py = g.y + y * t;
+      ctx.fillStyle = SCHEMATIC_COLOR[key] || '#b6a878';
+      ctx.fillRect(px, py, Math.ceil(t) + 1, Math.ceil(t) + 1);
+      ctx.fillStyle = 'rgba(20,16,10,0.16)';
+      ctx.fillRect(px, py + t - 1, Math.ceil(t) + 1, 1);
+      ctx.fillRect(px + t - 1, py, 1, Math.ceil(t) + 1);
+    }
+  }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (var yy = 0; yy < BATTLE.ROWS; yy++) {
+    for (var xx = 0; xx < BATTLE.COLS; xx++) {
+      var mk = BATTLE.TERRAIN_MARK[b.terrain[yy][xx]];
+      if (!mk) continue;
+      ctx.fillStyle = 'rgba(32,24,14,0.60)';
+      ctx.font = Math.max(9, Math.round(t * 0.44)) + 'px ' + FONTS.body;
+      ctx.fillText(mk, g.x + (xx + 0.5) * t, g.y + (yy + 0.5) * t);
+    }
+  }
+  ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
+}
+// 图集还在路上时，在地图视口顶部显示加载进度（真图 onload 后会自动重绘替换）
+function drawMapPendingNote(g) {
+  var V = g.view;
+  var txt = IMG_LEFT > 0
+    ? ('精绘舆图载入中 ' + IMG_LOADED_PCT() + '% · 先用简图布阵')
+    : '精绘舆图补齐中 · 先用简图布阵';
+  ctx.font = '11px ' + FONTS.body;
+  var tw = ctx.measureText(txt).width + 18;
+  var bx = V.x + V.w / 2 - tw / 2, by = V.y + 8;
+  ctx.fillStyle = 'rgba(16,24,38,0.86)';
+  roundRect(bx, by, tw, 22, 11); ctx.fill();
+  ctx.strokeStyle = 'rgba(232,195,96,0.65)'; ctx.lineWidth = 1;
+  roundRect(bx + 0.5, by + 0.5, tw - 1, 21, 10.5); ctx.stroke();
+  ctx.fillStyle = '#f2e2b8'; ctx.textAlign = 'center';
+  ctx.fillText(txt, V.x + V.w / 2, by + 15);
+  ctx.textAlign = 'left';
+}
+function IMG_LOADED_PCT() {
+  if (!IMG_TOTAL) return 0;
+  return Math.max(0, Math.min(100, Math.round((IMG_TOTAL - IMG_LEFT) * 100 / IMG_TOTAL)));
 }
 
 // 单位图集行：剧情人物按 role/name 专属，其余按阵营 + 兵种；敌方主将独立一行。
@@ -18972,7 +19146,14 @@ function drawBattle(L) {
   ctx.beginPath(); ctx.rect(V.x, V.y, V.w, V.h); ctx.clip();
 
   // 试玩版素材库真实贴图：地形/森林/山地/驰道/城邑/大营一次绘制，含树梢探出。
-  drawAssetMap(g);
+  // 地图图集还在下载（弱网/首进战斗）时先铺矢量简图并提示进度，到货后自动替换成精绘舆图。
+  var mapAtlasKey = battleAtlasOf(b.levelIndex);
+  if (imgReady(mapAtlasKey)) {
+    drawAssetMap(g);
+  } else {
+    drawSchematicMap(g);
+    if (b.__mapBoost !== b.levelIndex) { b.__mapBoost = b.levelIndex; boostBattleAssets(b.levelIndex); }
+  }
 
   // 立体高程可视化：高台/山岭加暖色顶沿与暗影，河谷低地压一层青灰，一眼可辨起伏
   if (g.tile >= 13) {
@@ -19075,6 +19256,8 @@ function drawBattle(L) {
     ctx.textAlign = 'left';
     ctx.globalAlpha = 1;
   }
+  // 精绘舆图未到货：顶部提示加载进度（简图可正常指挥）
+  if (!imgReady(battleAtlasOf(b.levelIndex))) drawMapPendingNote(g);
   ctx.restore(); // 结束视口裁剪
 
   var panelY = V.panelTop + 6;
@@ -19944,6 +20127,12 @@ function tickAutoBattle() {
     }
   }
   if (b.over || state.fxBusy || state.battleLogOpen) return;
+  // 托管开打前等本场舆图与单位图集就位（弱网下也就一两秒），最多等 8 秒则用简图照常开战，
+  // 避免开局几步在「简图/缺图」状态下悄悄走完玩家没看见。
+  if (!imgReady(battleAtlasOf(b.levelIndex)) || !imgReady('units_px')) {
+    b.mapWait = (b.mapWait || 0) + 1;
+    if (b.mapWait <= (imgReady('units_px') ? 150 : 480)) return;
+  }
   if (b.dialogQueue && b.dialogQueue.length) {
     state.autoDlgTick = (state.autoDlgTick || 0) + 1;
     if (state.autoDlgTick >= 150) { state.autoDlgTick = 0; b.dialogQueue.shift(); state.autoTick = 0; }
