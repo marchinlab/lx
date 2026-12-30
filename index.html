@@ -9,7 +9,7 @@ html,body{margin:0;height:100vh;height:100dvh;background:#0c1216;overflow:hidden
   display:flex;align-items:center;justify-content:center}
 #game{display:block;touch-action:none;box-shadow:0 10px 48px rgba(0,0,0,.65)}
 #tip{position:fixed;left:0;right:0;bottom:0;padding:5px 10px;background:rgba(0,0,0,.5);
-  color:#d8ccb4;font:11px sans-serif;text-align:center;pointer-events:none;letter-spacing:.3px}
+  color:#d8ccb4;font-family:BGabin,serif;font-size:11px;text-align:center;pointer-events:none;letter-spacing:.3px}
 </style>
 <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
 </head>
@@ -17230,6 +17230,8 @@ var state = {
   gesture: null,        // 当前手势：{mode:'pan'|'pinch', ...}
   autoBattle: false,    // 自动托管（省心模式）：AI 代打，评级止于丙
   autoTick: 0,          // 自动托管节拍计数
+  autoDlgTick: 0,       // 托管时战中对话自动翻页计时
+  battleFocus: null,    // 托管镜头跟随的当前行动单位
   introRects: [],       // 开战前「亲自指挥 / 自动托管」按钮点击区
   duel: null,           // 16-bit 1v1 横版对战演出（命中时短暂覆盖战场半屏）
   fontStyle: 'classic', // 字体风格：classic 古风 / hei 黑体（清晰易读）
@@ -17838,6 +17840,8 @@ function startBattle(level, auto) {
   // 自动托管（省心模式）：战场由 AI 代打，我方按正常规则受伤阵亡，评级封顶丙级。
   state.autoBattle = !!auto;
   state.autoTick = 0;
+  state.autoDlgTick = 0;
+  state.battleFocus = null;
   state.battle.auto = state.autoBattle;
   initBattleCam();
   state.screen = 'battle';
@@ -19087,7 +19091,7 @@ function drawBattleDialog(V) {
     ctx.fillText(ln, tx, py + 36 + i * 17);
   });
   ctx.fillStyle = '#c8b68a'; ctx.font = '10px ' + FONTS.body;
-  ctx.textAlign = 'right'; ctx.fillText('点击继续 →', x + w - 10, y + h - 8); ctx.textAlign = 'left';
+  ctx.textAlign = 'right'; ctx.fillText(state.autoBattle ? '托管中 · 自动继续 →' : '点击继续 →', x + w - 10, y + h - 8); ctx.textAlign = 'left';
   state.battleDialogRect = { x: x, y: y, w: w, h: h };
 }
 
@@ -19677,6 +19681,7 @@ function startEnemyTurnFx() {
     (function (enemy, at) {
       scheduleFx(at, function () {
         if (b.over) return;
+        state.battleFocus = enemy;
         var hits = BATTLE.enemyAct(b, enemy);
         enqueueHits(b, hits);
       });
@@ -19738,6 +19743,7 @@ function autoStep() {
   }
   if (!u) { startEnemyTurnFx(); return; }   // 全员行动完 → 交棒敌方回合
   b.selected = idx; b.mode = 'move'; b.skillId = '';
+  state.battleFocus = u;
   if (u.acted) { BATTLE.waitUnit(b, u); return; }
   // ① 原地能打 → 打
   var tg = autoPickTarget(b, u);
@@ -19749,33 +19755,39 @@ function autoStep() {
     if (best) {
       BATTLE.moveUnit(b, u, best.x, best.y);
       if (b.over) { state.screen = 'battleResult'; return; }
-      var tg2 = autoPickTarget(b, u);   // 落点能打就顺势补一记（远程移后自动返回空）
-      if (tg2 && autoAttack(b, u, tg2)) return;
+      // 先让玩家看清行军滑步，下一个托管节拍再出手（移动与攻击分成两拍演出）
       return;
     }
   }
   // ③ 无路可走 → 待机
   BATTLE.waitUnit(b, u);
 }
-// 每帧推进：镜头跟人 + 每 20 帧落一手。
+// 每帧推进：镜头跟住当前行动单位（含敌方演出），每 30 帧落一手；
+// 托管时战中对话每句自动停留约 2.4 秒后翻页，不再卡住等待点击。
 function tickAutoBattle() {
   var b = state.battle;
   if (!b || !state.autoBattle || state.screen !== 'battle') return;
-  if (b.over || state.fxBusy || state.battleLogOpen) return;
-  if (b.dialogQueue && b.dialogQueue.length) return; // 战中对话未读完，暂停托管
   var cam = state.cam;
   if (cam && cam.init && cam.introT >= cam.introDur && !state.gesture) {
-    var sel = b.units[b.selected];
-    if (!sel || !sel.alive || sel.owner !== 1) sel = b.units.filter(function (x) { return x.owner === 1 && x.alive; })[0];
-    if (sel) {
+    var fo = state.battleFocus;
+    if (!fo || !fo.alive) fo = b.units[b.selected];
+    if (!fo || !fo.alive) fo = b.units.filter(function (x) { return x.owner === 1 && x.alive; })[0];
+    if (fo) {
       cam.zoom += (1.65 - cam.zoom) * 0.06;
-      cam.cx += (sel.x + 0.5 - cam.cx) * 0.12;
-      cam.cy += (sel.y + 0.5 - cam.cy) * 0.12;
+      cam.cx += (fo.x + 0.5 - cam.cx) * 0.12;
+      cam.cy += (fo.y + 0.5 - cam.cy) * 0.12;
       clampCam(cam, battleGeom().view);
     }
   }
+  if (b.over || state.fxBusy || state.battleLogOpen) return;
+  if (b.dialogQueue && b.dialogQueue.length) {
+    state.autoDlgTick = (state.autoDlgTick || 0) + 1;
+    if (state.autoDlgTick >= 150) { state.autoDlgTick = 0; b.dialogQueue.shift(); state.autoTick = 0; }
+    return; // 看完这一句再继续行军
+  }
+  state.autoDlgTick = 0;
   state.autoTick = (state.autoTick || 0) + 1;
-  if (state.autoTick % 20 !== 0) return;
+  if (state.autoTick % 30 !== 0) return;
   if (b.side === 1) autoStep();
 }
 
@@ -19793,7 +19805,7 @@ function onBattleTap(x, y) {
   if (state.battleDialogRect && hit(state.battleDialogRect, x, y)) {
     if (b && b.dialogQueue && b.dialogQueue.length) {
       b.dialogQueue.shift();
-      state.autoTick = 0;
+      state.autoTick = 0; state.autoDlgTick = 0;
     }
     return;
   }
@@ -19884,7 +19896,7 @@ function onBattleTap(x, y) {
     } else if (r.act === 'auto') {
       state.autoBattle = !state.autoBattle;
       b.auto = state.autoBattle;
-      state.autoTick = 0;
+      state.autoTick = 0; state.autoDlgTick = 0;
       state.itemMode = ''; state.shopOpen = false; b.mode = 'move';
       toast(state.autoBattle ? '托管中：AI 代打，评级止于丙' : '已切回手动指挥');
     } else if (r.act === 'skill') {
