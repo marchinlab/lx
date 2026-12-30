@@ -1,0 +1,43 @@
+name: Sync playable build
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 2 * * *'
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch latest build from official site
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="https://liuxiu-chiguang-mg.app.workbuddy.host"
+          SC="DKYB2PDOJW"
+          curl -fsSL --retry 3 "$BASE/index.html?sharecode=$SC" -o index.html
+          python3 - <<'PYCODE'
+          import os, re, subprocess
+          base = "https://liuxiu-chiguang-mg.app.workbuddy.host"
+          sc = "DKYB2PDOJW"
+          html = open("index.html", encoding="utf-8", errors="ignore").read()
+          paths = sorted(set(re.findall(r'assets/[A-Za-z0-9_./-]+', html)))
+          print("assets:", len(paths))
+          for p in paths:
+              os.makedirs(os.path.dirname(p), exist_ok=True)
+              subprocess.run(["curl", "-fsSL", "--retry", "3", base + "/" + p + "?sharecode=" + sc, "-o", p], check=True)
+          PYCODE
+      - name: Commit if changed
+        shell: bash
+        run: |
+          git config user.name "clawbot-dev"
+          git config user.email "342257921+marchinlab@users.noreply.github.com"
+          git add -A index.html assets
+          if ! git diff --cached --quiet; then
+            git commit -m "Sync playable build from official site"
+            git push
+          fi
