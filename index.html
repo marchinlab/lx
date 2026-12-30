@@ -17174,8 +17174,10 @@ var SAFE = win.safeArea || { top: 0, left: 0, right: W, bottom: H };
 var IMG = {};
 var BGM = null;
 var BGM_NAME = '';
+// 古风字体统一使用 OpenGabin（1434 初鑄甲寅字铜活字复活，SIL OFL 1.1）：
+// 正文 / 标题 / 印章共用一款，简体用字经简繁映射指向印本原生字形，其余以宋体补字。
 var FONT_PRESETS = {
-  classic: { body: 'BKai, BFix, serif', title: 'BXing, BKai, BFix, serif', seal: 'BSeal, BFix, serif' },
+  classic: { body: 'BGabin, serif', title: 'BGabin, serif', seal: 'BGabin, serif' },
   hei:     { body: 'sans-serif', title: 'sans-serif', seal: 'sans-serif' }
 };
 var FONTS = {
@@ -17415,10 +17417,7 @@ function loadImages(done) {
 
 function loadFonts(done) {
   var files = [
-    ['BKai', 'BKai.ttf'],
-    ['BXing', 'BXing.ttf'],
-    ['BSeal', 'BSeal.ttf'],
-    ['BFix', 'BFix.ttf']
+    ['BGabin', 'BGabin.ttf']
   ];
   var left = files.length;
   var fs = wx.getFileSystemManager ? wx.getFileSystemManager() : null;
@@ -19449,6 +19448,17 @@ function drawHiddenEnding(L) {
   });
 }
 
+// 铜活字为全角等宽，部分较长的标题页单行需按画布宽度自适应缩小，避免左右裁切。
+function fitWidthFont(text, basePx, maxW, family) {
+  var px = basePx;
+  ctx.font = px + 'px ' + family;
+  while (ctx.measureText(text).width > maxW && px > 8) {
+    px -= 0.5;
+    ctx.font = px + 'px ' + family;
+  }
+  return px + 'px ' + family;
+}
+
 function drawTitle(L) {
   var bg = IMG.bg_field;
   ctx.save();
@@ -19457,16 +19467,20 @@ function drawTitle(L) {
   ctx.fillStyle = 'rgba(12,18,22,0.62)'; ctx.fillRect(0, 0, W, H);
   ctx.textAlign = 'center';
   drawYangSeal('漢', W / 2, L.top + 76, 84);
-  ctx.fillStyle = '#f4e7ce'; ctx.font = '40px ' + FONTS.title;
+  var tMax = W - 20;
+  ctx.fillStyle = '#f4e7ce';
+  ctx.font = fitWidthFont('赤光 · 光武纪', 40, tMax, FONTS.title);
   ctx.fillText('赤光 · 光武纪', W / 2, L.top + 174);
-  ctx.font = '15px ' + FONTS.body; ctx.fillStyle = '#d8c8aa';
+  ctx.fillStyle = '#d8c8aa';
+  ctx.font = fitWidthFont('过程由你选 · 终点由历史定', 15, tMax, FONTS.body);
   ctx.fillText('过程由你选 · 终点由历史定', W / 2, L.top + 210);
-  ctx.font = '13px ' + FONTS.body;
+  ctx.font = fitWidthFont('十八篇 · 一百零八章　｜　篇一 赤光 → 篇十八 中兴', 13, tMax, FONTS.body);
   ctx.fillText('十八篇 · 一百零八章　｜　篇一 赤光 → 篇十八 中兴', W / 2, L.top + 236);
   var seenTitle = loadEndings();
   if (seenTitle.length) {
-    ctx.font = '12px ' + FONTS.body; ctx.fillStyle = '#e0b56a';
-    ctx.fillText(seenTitle.length >= ENDING_LIST.length ? '结局图鉴 4 / 4 · 四种收束皆已得见' : '结局图鉴 ' + seenTitle.length + ' / ' + ENDING_LIST.length + ' · 再启一世，另有光景', W / 2, L.top + 260);
+    var gtxt = seenTitle.length >= ENDING_LIST.length ? '结局图鉴 4 / 4 · 四种收束皆已得见' : '结局图鉴 ' + seenTitle.length + ' / ' + ENDING_LIST.length + ' · 再启一世，另有光景';
+    ctx.font = fitWidthFont(gtxt, 12, tMax, FONTS.body); ctx.fillStyle = '#e0b56a';
+    ctx.fillText(gtxt, W / 2, L.top + 260);
     ctx.fillStyle = '#d8c8aa';
   }
   ctx.textAlign = 'left';
